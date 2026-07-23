@@ -48,8 +48,17 @@ async function verifyHmac(secret: string, message: string, expectedHex: string):
   }
 }
 
+// Global error handler for clean JSON responses
+app.onError((err, c) => {
+  console.error('Unhandled error:', err);
+  return c.json({ error: 'Internal Server Error', message: err.message }, 500);
+});
+
 // GET /api/music — Fetch current song & history
 app.get('/api/music', async (c) => {
+  if (!c.env.MUSIC_KV) {
+    return c.json({ current: null, history: [], warning: 'MUSIC_KV binding missing in Cloudflare settings' });
+  }
   const data = await c.env.MUSIC_KV.get<StoredMusicData>('MUSIC_DATA', 'json');
   if (!data) {
     return c.json({ current: null, history: [] });
@@ -59,8 +68,8 @@ app.get('/api/music', async (c) => {
 
 // POST /api/music — Update from Android app
 app.post('/api/music', async (c) => {
-  const bearerToken = c.env.MUSIC_API_SECRET || 'my-super-secret-token';
-  const hmacSecret = c.env.MUSIC_HMAC_SECRET || 'my-super-secret-hmac-key';
+  const bearerToken = c.env.MUSIC_API_SECRET;
+  const hmacSecret = c.env.MUSIC_HMAC_SECRET;
 
   const authHeader = c.req.header('authorization');
   if (authHeader !== `Bearer ${bearerToken}`) {
@@ -95,6 +104,10 @@ app.post('/api/music', async (c) => {
     incoming = JSON.parse(rawBody);
   } catch (err) {
     return c.json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  if (!c.env.MUSIC_KV) {
+    return c.json({ error: 'MUSIC_KV binding missing in Cloudflare settings' }, 500);
   }
 
   // Read existing KV data or initialize defaults
