@@ -1,0 +1,13 @@
+name = "music-api"
+main = "src/index.ts"
+compatibility_date = "2024-03-01"
+
+# Config file for Cloudflare Workers (Safe to commit to GitHub)
+# Secrets should be set in Cloudflare Dashboard -> Settings -> Environment Variables
+
+# KV Namespace Binding
+# Create "MUSIC_KV" in Cloudflare Dashboard -> Storage & Databases -> KV,
+# then paste the ID below or bind it directly in Worker Settings.
+[[kv_namespaces]]
+binding = "MUSIC_KV"
+id = ""
