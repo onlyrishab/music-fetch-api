@@ -23,8 +23,32 @@ type StoredMusicData = {
 
 const app = new Hono<{ Bindings: Bindings }>();
 
-// Enable CORS for frontend requests
-app.use('*', cors());
+const ALLOWED_ORIGINS = [
+  'https://rishabhsh.me',
+  'https://www.rishabhsh.me',
+];
+
+// Helper to check if origin or referer is allowed
+function isAllowedDomain(urlStr?: string | null): boolean {
+  if (!urlStr) return false;
+  return ALLOWED_ORIGINS.some((allowed) => urlStr.startsWith(allowed));
+}
+
+// Configure CORS for browser fetch requests
+app.use('*', async (c, next) => {
+  const corsMiddleware = cors({
+    origin: (origin) => {
+      if (!origin) return null;
+      if (isAllowedDomain(origin)) {
+        return origin;
+      }
+      return null;
+    },
+    allowMethods: ['GET', 'POST', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Timestamp', 'X-Nonce', 'X-Signature', 'X-App-ID', 'X-Access-Key'],
+  });
+  return corsMiddleware(c, next);
+});
 
 // Helper for HMAC-SHA256 signature verification using Web Crypto API
 async function verifyHmac(secret: string, message: string, expectedHex: string): Promise<boolean> {
@@ -54,11 +78,36 @@ app.onError((err, c) => {
   return c.json({ error: 'Internal Server Error', message: err.message }, 500);
 });
 
-// GET /api/music — Fetch current song & history
+// GET /api/music — Fetch current song & history (Protected)
 app.get('/api/music', async (c) => {
+  const origin = c.req.header('origin');
+  const referer = c.req.header('referer');
+  const accessKey = c.req.query('key') || c.req.header('x-access-key');
+  const authHeader = c.req.header('authorization');
+  const secret = c.env.MUSIC_API_SECRET;
+
+  // Check 1: Access allowed if request comes from authorized domain (Origin or Referer)
+  const isFromAllowedWebsite = isAllowedDomain(origin) || isAllowedDomain(referer);
+
+  // Check 2: Access allowed if user provides valid secret key in query (?key=...) or Auth header
+  const isOwnerAccess =
+    (secret && accessKey === secret) ||
+    (secret && authHeader === `Bearer ${secret}`);
+
+  if (!isFromAllowedWebsite && !isOwnerAccess) {
+    return c.json(
+      {
+        error: 'Forbidden',
+        message: 'Access denied. This API can only be accessed by rishabhsh.me or authorized keys.',
+      },
+      403
+    );
+  }
+
   if (!c.env.MUSIC_KV) {
     return c.json({ current: null, history: [], warning: 'MUSIC_KV binding missing in Cloudflare settings' });
   }
+
   const data = await c.env.MUSIC_KV.get<StoredMusicData>('MUSIC_DATA', 'json');
   if (!data) {
     return c.json({ current: null, history: [] });
@@ -70,6 +119,10 @@ app.get('/api/music', async (c) => {
 app.post('/api/music', async (c) => {
   const bearerToken = c.env.MUSIC_API_SECRET;
   const hmacSecret = c.env.MUSIC_HMAC_SECRET;
+
+  if (!bearerToken || !hmacSecret) {
+    return c.json({ error: 'API secrets missing in Cloudflare settings' }, 500);
+  }
 
   const authHeader = c.req.header('authorization');
   if (authHeader !== `Bearer ${bearerToken}`) {
