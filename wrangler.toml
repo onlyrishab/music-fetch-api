@@ -1,4 +1,4 @@
-name = "music-api"
+name = "music-fetch-api"
 main = "src/index.ts"
 compatibility_date = "2024-03-01"
 
